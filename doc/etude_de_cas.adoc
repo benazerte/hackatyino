@@ -1,0 +1,512 @@
+= TP Étude de Cas : Hackat’Innov
+
+== Dossier A - Gestion des participants
+
+=== Question A.1
+
+Pour faire évoluer la base de données, il faut tout d'abord que nous conserovns les tables déjà existantes comme HACKATHON, MEMBRE, PROJET et COMPOSER, puis nous devrons ajouter des tables précise pour gérer les inscriptions, les équipes et les votes. On peut d'ailleurs ajouter une table INSCRIPTION_HACKATHON qui obtient l’identifiant du hackathon, l’identifiant du membre, le numéro d’inscription, la date de saisie et le texte libre décrivant les compétences ou les outils du candidat. La clé primaire peut être composée de l’identifiant du hackathon et de l’identifiant du membre, tandis qu’une contrainte d’unicité sur le couple identifiant du hackathon et numéro d’inscription permettrait d’assurer le caractère séquentiel unique dans chaque hackathon.
+
+Tandis que pour gérer les équipes, on peut créer une table EQUIPE ou il y a l’identifiant de l’équipe, le nom de l’équipe, l’identifiant du projet retenu, l’identifiant du hackathon, le lien vers le prototype et l’identifiant du chef de projet. L’équipe appartient à un seul hackathon et travaille sur un seul projet. Le chef de projet a l'obligation d'être un participant de cette équipe. Pour rattacher chaque inscrit à une seule équipe, il suffit d’ajouter dans la table INSCRIPTION_HACKATHON une colonne idEquipe nullable, avec une clé étrangère vers EQUIPE. Comme un participant ne peut appartenir qu’à une seule équipe, cette modélisation suffit.
+
+Pour gérer le vote final, on peut créer une table VOTE possedant l’identifiant du hackathon, l’identifiant du membre du jury, l’identifiant de l’équipe et la note. La clé primaire peut être composée de l’identifiant du hackathon, l’identifiant du membre du jury et de l’identifiant de l’équipe. La note doit être comprise entre 0 et 5. Cette table permet de stocker le vote de chaque juré pour chaque équipe d’un hackathon donné.
+
+On peut également compléter la table HACKATHON avec les colonnes nbPlacesMax et dateLimiteInscription, afin de répondre au besoin de limitation de capacité et de date de clôture des inscriptions. Enfin, le profil du membre doit être enrichi avec la date de naissance et le lien vers le portfolio, ce qui revient à compléter la table MEMBRE avec les colonnes dateNaissance et portfolio.
+
+=== Question A.2.1
+
+La structure de la table PLANNING permet de respecter la règle primordiale de gestion car sa clé primaire est composée de idHackathon et dateHeureDebut. Sa signifie que, pour un hackathon donnée, une même date et heure de début ne peut apparaître qu’une seule fois dans la table. On ne pourra donc pas enregistrer deux phases différentes qui commenceraient au même instant pour le même hackathon. La contrainte d’unicité serait donc garantie directement par la clé primaire.
+
+=== Question A.2.2
+
+Voici la requête de création de la table PLANNING avec, une fois de plus, des commentaires sur chaque ligne car, VIVE LA SUPREMACIE DES COMMENTAIRES.
+
+[source,sql]
+----
+-- On crée la table PLANNING ou il y aura les phases planifiées pour chaque hackathon.
+CREATE TABLE PLANNING (
+    -- On stocke donc l'identifiant du hackathon concerné.
+    idHackathon INT NOT NULL,
+    -- On stocke ensuite la date et l'heure de début de la phase.
+    dateHeureDebut DATETIME NOT NULL,
+    -- On stocke l'identifiant de la phase prévue.
+    idPhase INT NOT NULL,
+    -- On stocke la durée de la phase exprimée en minutes.
+    duree INT NOT NULL,
+    -- On définit la clé primaire composée de l'identifiant du hackathon et de la date de début.
+    CONSTRAINT pk_planning PRIMARY KEY (idHackathon, dateHeureDebut),
+    -- On définit la clé étrangère vers la table HACKATHON.
+    CONSTRAINT fk_planning_hackathon FOREIGN KEY (idHackathon) REFERENCES HACKATHON(id),
+    -- On définit la clé étrangère vers la table PHASE.
+    CONSTRAINT fk_planning_phase FOREIGN KEY (idPhase) REFERENCES PHASE(id)
+-- On ferme la définition de la table.
+);
+----
+
+=== Question A.3.1
+
+Le choix de la date et de l’heure de début comme clé du dictionnaire est assez important, voir capital, car une activité planifiée est avant tout détécter par son moment de démarrage. Dans le planning d’un participant, deux activités différentes ne doivent pas être enregistrées sous la même clé, sinon l’une écraserait l’autre dans le dictionnaire. En utilisant cette clé, on est sure qu’à un instant donné on n’associe qu’une seule activité affichée. De plus, csa nous permet aussi de trier facilement le planning dans l’ordre chronologique.
+
+=== Question A.3.2
+
+L’algorithme sert entre autre à créer un dictionnaire vide, puis à y insérer d’abord toutes les phases du hackathon en utilisant la date et l’heure de début comme clé et le libellé de la phase comme étant une valeur. Ensuite, nous parcourons les événements du hackathon. Si l’événement est une initiation, on regarde alors la liste des membres inscrits à cette initiation. Si l’adresse mél du membre correspond à celle du participant recherché, on ajoute dans le dictionnaire la date et l’heure de l’initiation comme clé et le libellé de l’initiation comme valeur. À la fin, on retourne le dictionnaire.
+
+Voici ma proposition pour le code PHP.
+
+[source,php]
+----
+public function planningParParticipant($unMelPart) {
+    // Cette fonction nous sert majoritairement à construire le planning d’un participant à partir de son email
+
+    $planningParParticipant = array();
+    // On prépare deja un tableau vide qui va contenir toutes les dates et activités
+
+    foreach ($this->lesPhases as $unePhasePlanifiee) {
+        // On parcourt toutes les phases prévues
+
+        $planningParParticipant[$unePhasePlanifiee->getDateHeureDebut()] = $unePhasePlanifiee->getLibelle();
+        // Pour chaque phase, on ajoute sa date de début et son nom dans le planning
+    }
+
+    foreach ($this->lesEvenements as $evt) {
+        // Ensuite, on regarde tous les événements
+
+        if ($evt instanceof Initiation) {
+            // On ne garde que les événements de type "Initiation"
+
+            foreach ($evt->getLesMembresParticipants() as $unMembre) {
+                // On parcourt les participants de cet événement
+
+                if ($unMembre->getMel() == $unMelPart) {
+                    // Si on trouve le participant correspondant à l’email donné
+
+                    $planningParParticipant[$evt->getDateHeure()] = $evt->getLibelle();
+                    // On ajoute cet événement à son planning (date + nom)
+                }
+            }
+        }
+    }
+
+    ksort($planningParParticipant);
+    // On trie tout le planning par date pour que ce soit dans l’ordre
+
+    return $planningParParticipant;
+    // Et on renvoie le planning complet
+}
+----
+
+=== Question A.4
+
+Pour le contrôle de capacité, le déclencheur doit compter le nombre de participants déjà inscrits à une initiation ou à un hackathon, puis comparer ce nombre avec la capacité maximale autorisée. Si la limite est atteinte, il doit bloquer l’insertion. Pour l’audit des votes, le déclencheur doit enregistrer dans une table LOG_VOTES toute modification ou suppression d’une note, avec l’identifiant du vote concerné, l’ancienne note, la nouvelle note éventuelle, le type d’opération et la date système. Cela garantira donc la preuve et la traçabilité.
+
+Voici ma proposition pour le déclencheur de contrôle de capacité.
+
+[source,sql]
+----
+-- On change de manière temporaire le délimiteur pour pouvoir écrire le corps du trigger.
+DELIMITER //
+-- On crée tout d'abord le déclencheur qui s'exécute avant chaque insertion dans INSCRIRE.
+CREATE TRIGGER tg_check_capacite
+-- On précise que le déclencheur s'exécute avant l'insertion sur la table INSCRIRE.
+BEFORE INSERT ON INSCRIRE
+-- On précise que le traitement est réalisé pour chaque nouvelle ligne.
+FOR EACH ROW
+BEGIN
+    -- On déclare une variable qui contiendra le nombre actuel d'inscrits.
+    DECLARE nbInscrits INT;
+    -- On déclare une variable qui contiendra le nombre maximal de places.
+    DECLARE nbMax INT;
+    -- On compte le nombre d'inscriptions déjà enregistrées pour l'initiation concernée.
+    SELECT COUNT(*) INTO nbInscrits
+    -- On lit les données dans la table INSCRIRE.
+    FROM INSCRIRE
+    -- On ne garde que les inscriptions de l'initiation visée par la nouvelle ligne.
+    WHERE idEvenementInit = NEW.idEvenementInit;
+    -- On récupère le nombre maximal de places de cette initiation.
+    SELECT nbPlaces INTO nbMax
+    -- On lit les données dans la table INITIATION.
+    FROM INITIATION
+    -- On sélectionne l'initiation concernée par la nouvelle ligne.
+    WHERE idEvenementInit = NEW.idEvenementInit;
+    -- On vérifie si la capacité maximale est déjà atteinte ou dépassée.
+    IF nbInscrits >= nbMax THEN
+        -- On déclenche une erreur applicative pour refuser l'insertion.
+        SIGNAL SQLSTATE '45000'
+        -- On retourne un message explicite.
+        SET MESSAGE_TEXT = 'Capacite maximale atteinte pour cette initiation';
+    -- On ferme la condition.
+    END IF;
+-- On ferme le corps du trigger.
+END //
+-- On rétablit le délimiteur de base.
+DELIMITER ;
+----
+
+Et ensuite, voici ma proposition de structure de table pour log et des déclencheurs d’audit des votes.
+
+[source,sql]
+----
+-- vous avez compris le manège, n crée la table qui enregistrera les traces d'audit sur les votes.
+CREATE TABLE LOG_VOTES (
+    -- On crée ensuite une clé primaire auto-incrémentée pour le journal.
+    idLog INT AUTO_INCREMENT PRIMARY KEY,
+    -- On stocke l'identifiant du hackathon qui est concerné.
+    idHackathon INT,
+    -- On stocke l'identifiant du membre du jury concerné.
+    idMembreJury INT,
+    -- On stocke l'identifiant de l'équipe concernée.
+    idEquipe INT,
+    -- On stocke l'ancienne note avant modification ou suppression.
+    ancienneNote INT,
+    -- On stocke la nouvelle note en cas de modification.
+    nouvelleNote INT,
+    -- On stocke le type d'opération réalisée.
+    operation VARCHAR(20),
+    -- On stocke la date et l'heure de l'opération.
+    dateOperation DATETIME
+-- On ferme la définition de la table.
+);
+----
+
+[source,sql]
+----
+-- De retour... pour jouez un mauvais tours ! on change le délimiteur pour écrire le trigger.
+DELIMITER //
+-- On crée le déclencheur d'audit sur modification d'un vote.
+CREATE TRIGGER tg_log_vote_update
+-- On précise qu'il s'exécute après la mise à jour sur la table VOTE.
+AFTER UPDATE ON VOTE
+-- On indique que le traitement est réalisé pour chaque ligne modifiée.
+FOR EACH ROW
+BEGIN
+    -- On insère une trace dans la table LOG_VOTES.
+    INSERT INTO LOG_VOTES (
+        -- On enregistre l'identifiant du hackathon.
+        idHackathon,
+        -- On enregistre l'identifiant du juré.
+        idMembreJury,
+        -- On enregistre l'identifiant de l'équipe.
+        idEquipe,
+        -- On enregistre l'ancienne note.
+        ancienneNote,
+        -- On enregistre la nouvelle note.
+        nouvelleNote,
+        -- On enregistre le type d'opération.
+        operation,
+        -- On enregistre la date système.
+        dateOperation
+    )
+    -- On fournit les valeurs à insérer.
+    VALUES (
+        -- On prend l'identifiant du hackathon de l'ancienne ligne.
+        OLD.idHackathon,
+        -- On prend l'identifiant du juré de l'ancienne ligne.
+        OLD.idMembreJury,
+        -- On prend l'identifiant de l'équipe de l'ancienne ligne.
+        OLD.idEquipe,
+        -- On prend l'ancienne note.
+        OLD.note,
+        -- On prend la nouvelle note.
+        NEW.note,
+        -- On précise qu'il s'agit d'une modification.
+        'UPDATE',
+        -- On enregistre la date actuelle.
+        NOW()
+    );
+-- On ferme le trigger.
+END //
+-- On rétablit le délimiteur de base avec un copier collé du dernier code pour gagné 3 secondes, mais les secondes, c'est important ! un peu comme economisé 15 centimes par semaines...
+DELIMITER ;
+----
+
+[source,sql]
+----
+-- change le délimiteur pour écrire second trigger.
+DELIMITER //
+-- crée déclencheur audit sur suppression vote.
+CREATE TRIGGER tg_log_vote_delete
+-- précise il exécute après suppression table VOTE.
+AFTER DELETE ON VOTE
+-- précise traitement réalisé pour ligne supprimée.
+FOR EACH ROW
+BEGIN
+    -- On insère une trace dans la table LOG_VOTES.
+    INSERT INTO LOG_VOTES (
+        -- On enregistre l'identifiant du hackathon.
+        idHackathon,
+        -- On enregistre l'identifiant du juré.
+        idMembreJury,
+        -- On enregistre l'identifiant de l'équipe.
+        idEquipe,
+        -- On enregistre l'ancienne note.
+        ancienneNote,
+        -- On enregistre la nouvelle note qui sera nulle puisque la ligne est supprimée.
+        nouvelleNote,
+        -- On enregistre le type d'opération.
+        operation,
+        -- On enregistre la date système.
+        dateOperation
+    )
+    -- On fournit les valeurs à insérer.
+    VALUES (
+        -- On prend l'identifiant du hackathon de la ligne supprimée.
+        OLD.idHackathon,
+        -- On prend l'identifiant du juré de la ligne supprimée.
+        OLD.idMembreJury,
+        -- On prend l'identifiant de l'équipe de la ligne supprimée.
+        OLD.idEquipe,
+        -- On prend l'ancienne note.
+        OLD.note,
+        -- On met la nouvelle note à NULL car il s'agit d'une suppression.
+        NULL,
+        -- On précise qu'il s'agit d'une suppression.
+        'DELETE',
+        -- On enregistre la date actuelle.
+        NOW()
+    );
+-- On ferme le trigger.
+END //
+-- On rétablit le délimiteur de base.
+DELIMITER ;
+----
+
+== Dossier B - Gestion d’évènements organisés autour des hackathons
+
+=== Question B.1
+
+La méthode ajouterMateriel se doit de refuser l’ajout si le libellé est nul ou vide, ou si la quantité est inférieure ou égale à zéro. sa évite l’ajout de matériel qui n'a pas de sens.
+
+[source,php]
+----
+//bon... j'ai un peu la flemme de mettre des commentaires au fina...
+public function ajouterMateriel($unLibelleMateriel, $uneQuantite) {
+    if ($unLibelleMateriel != null && $unLibelleMateriel != "" && $uneQuantite > 0) {
+        if (array_key_exists($unLibelleMateriel, $this->lesMateriels) == false) {
+            $this->lesMateriels[$unLibelleMateriel] = $uneQuantite;
+        }
+    }
+}
+----
+
+Le constructeur de la classe `Initiation` doit appeler le constructeur de la classe mère, initialiser le nombre de places, puis créer un dictionnaire vide pour les matériels et un tableau vide pour les participants.
+
+[source,php]
+----
+public function __construct($libelle, $dateHeure, $duree, $salle, $lAnimateur, $leTypePublic, $nb) {
+    parent::__construct($libelle, $dateHeure, $duree, $salle, $lAnimateur, $leTypePublic);
+    $this->nbPlaces = $nb;
+    $this->lesMateriels = array();
+    $this->lesMembresParticipants = array();
+}
+----
+
+La méthode ajouterParticipant doit ajouter un membre seulement et seuelemnt si le nombre de places restantes est suffisant. Elle devra alors retourner true si l’ajout est effectué et false sinon.
+
+[source,php]
+----
+public function ajouterParticipant($unParticipant) {
+    if (count($this->lesMembresParticipants) < $this->nbPlaces) {
+        array_push($this->lesMembresParticipants, $unParticipant);
+        return true;
+    }
+    return false;
+}
+----
+
+La méthode lesParticipantsToJson doit transformer la liste des participants en chaîne JSON. Elle doit donc parcourir le tableau des participants et concaténer les objets JSON produits par chaque membre.
+
+[source,php]
+----
+private function lesParticipantsToJson() {
+    $chaineJson = "\"participants\" : [\n";
+    $debutChaine = true;
+    foreach ($this->lesMembresParticipants as $unParticipant) {
+        if ($debutChaine == false) {
+            $chaineJson = $chaineJson . ",\n";
+        } else {
+            $debutChaine = false;
+        }
+        $chaineJson = $chaineJson . $unParticipant->toJson();
+    }
+    $chaineJson = $chaineJson . "\n]";
+    return $chaineJson;
+}
+----
+
+La méthode toJson doit retourner toutes les caractéristiques de l’initiation, la liste du matériel et la liste des participants seulement si celle-ci n’est pas vide.
+
+[source,php]
+----
+public function toJson() {
+    $chaineJson = parent::toJson() . ",\n";
+    $chaineJson = $chaineJson . "\"nbPlaces\" : \"" . $this->nbPlaces . "\",\n";
+    $chaineJson = $chaineJson . $this->lesMaterielsToJson();
+    if (count($this->lesMembresParticipants) > 0) {
+        $chaineJson = $chaineJson . ",\n" . $this->lesParticipantsToJson();
+    }
+    $chaineJson = $chaineJson . "\n}\n";
+    return $chaineJson;
+}
+----
+
+
+
+
+=== Question B.2
+
+Le dictionnaire retourné par la méthode planningParParticipant est un tableau dit associatif dont la clé est la date et l’heure de début d’une activité, et dont la valeur est l’objet représentant cette activité, en pratique ici un objet Evenement, le plus souvent une initiation à laquelle le membre est inscrit. Cette structure nous permetalors de retrouver rapidement l’activité prévue pour un instant donné et de construire ensuite un planning ordonné dans le temps.
+
+=== Question B.3.1
+
+L’export public de la liste complète des participants constitue une faille makeur de confidentialité car la classe Membre contient des données à caractère personnel comme le nom, le prénom, l’adresse mail et le téléphone. Si ces informations parvienne a etre diffusées dans une application publique accessible sans authentification, cela violerais alors le principe de minimisation des données du RGPD et expose les participants à des usages non autorisés. Une solution simple consisterais à ne pas exporter les données nominatives des participants dans lesParticipantsToJson, ou à ne renvoyer que des informations pseudonymisées, par exemple seulement le prénom et l’initiale du nom, ou même seulement le nombre de participants inscrits.
+
+=== Question B.3.2
+
+Si un organisateur saisit le libellé L’avenir de la "Blockchain", la chaîne JSON construite manuellement par concaténation deviendra invalide, car les guillemets présents dans le texte casseront la structure entière du JSON. Côté application mobile, le parseur JSON risquerais alors d’échouer, ce qui empêchera l’affichage de l’événement ou provoquera une erreur d’interprétation.
+
+=== Question B.3.3
+
+La fonction native de PHP qui permet de garantir un encodage de type JSON valide et sécurisé est json_encode. Elle échappe avec succès les caractères spéciaux et évite les erreurs de structure liées à la concaténation manuelle.
+
+== Dossier C - Gestion des recherches pour le mobile
+
+=== Question C.1
+
+L’objectif du code encadré ajouté dans liste.vue est de lier de manière dynamique la zone de saisie de l’utilisateur à la variable recherche, dans le but de transmettre le critère saisi à la méthode de recherche et de mettre à jour l’affichage en fonction de la saisie.
+
+=== Question C.2
+
+Pour ajouter la colonne thème dans l’interface et permettre donc une recherche sur la ville ou le thème, il faut modifier à la fois le composant Vue.js et l’API PHP. Dans liste.vue, il faudrais ajouter un en-tête Thème dans le tableau, puis ajouter une cellule affichant hackathon.theme sur chaque ligne. Dans l’API, il faut mettre a jour la requête SQL pour sélectionner aussi le thème et faire porter la recherche sur la ville ou sur le thème.
+
+Dans liste.vue, il faut compléter de cette maniere la table.
+
+[source,html]
+----
+<th>Theme</th>
+----
+
+[source,html]
+----
+<td>{{hackathon.theme}}</td>
+----
+
+Dans l’API PHP, il faut adapter la requête pour qu'elle devienne conforme, voic donc la requete updater.
+
+[source,sql]
+----
+-- On sélectionne la date formatée de début du hackathon.
+SELECT DATE_FORMAT(dateHeureDebut, "%d/%m/%Y") AS dateDebut,
+-- On sélectionne la ville du hackathon.
+       ville,
+-- On sélectionne le thème du hackathon.
+       theme
+-- On lit les données dans la table HACKATHON.
+FROM HACKATHON
+-- On recherche les hackathons dont la ville contient le critère ou dont le thème contient le critère.
+WHERE ville LIKE :critere OR theme LIKE :critere
+-- On trie les résultats par date puis par ville.
+ORDER BY dateHeureDebut, ville;
+----
+
+=== Question C.3
+
+L’utilité des jointures de type LEFT OUTER JOIN (des jointures que, je précise, nous ne voyons que une fois chaque milénaire) est de conserver tous les événements, même lorsqu’ils n’ont pas de ligne correspondante dans la table INITIATION ou dans la table CONFERENCE. sa nous permet donc d’obtenir une liste complète des événements sans perdre pour autant les conférences lorsqu’on joint les initiations, ni perdre les initiations lorsqu’on joint les conférences.
+
+Voici donc la requête complétée avec la date, l’heure, la salle, le nom et le prénom de l’animateur.
+
+[source,sql]
+----
+-- On sélectionne le libellé de l'événement.
+SELECT E.libelle,
+-- On sélectionne le nombre de places si l'événement est une initiation.
+       I.nbPlaces,
+-- On sélectionne le thème si l'événement est une conférence.
+       C.theme,
+-- On sélectionne la date et l'heure de l'événement.
+       E.dateHeure,
+-- On sélectionne la salle de l'événement.
+       E.salle,
+-- On sélectionne le nom de l'animateur.
+       M.nom,
+-- On sélectionne le prénom de l'animateur.
+       M.prenom
+-- On lit les données dans la table des événements.
+FROM EVENEMENT E
+-- On joint à gauche la table INITIATION pour conserver tous les événements.
+LEFT OUTER JOIN INITIATION I ON E.id = I.idEvenementInit
+-- On joint à gauche la table CONFERENCE pour conserver tous les événements.
+LEFT OUTER JOIN CONFERENCE C ON E.id = C.idEvenementConf
+-- On joint la table MEMBRE pour récupérer l'animateur.
+JOIN MEMBRE M ON E.idAnimateur = M.id
+-- On trie les événements dans l'ordre chronologique.
+ORDER BY E.dateHeure ASC;
+----
+
+=== Question C.4
+
+Pour suivre le succès des initiations, on peut créer une vue qui retourne chaque identifiant d’initiation avec le nombre de membres inscrits. L’utilisation d’une jointure externe permet de conserver aussi les initiations sans aucun inscrit.
+
+Voici donc la vue SQL.
+
+[source,sql]
+----
+-- On crée une vue nommée V_SUCCES_INITIATION.
+CREATE VIEW V_SUCCES_INITIATION AS
+-- On sélectionne l'identifiant de l'initiation.
+SELECT I.idEvenementInit,
+-- On compte le nombre de membres inscrits à cette initiation.
+       COUNT(S.idMembre) AS nbInscrits
+-- On lit les données dans la table INITIATION.
+FROM INITIATION I
+-- On joint à gauche la table INSCRIRE pour conserver aussi les initiations sans inscrit.
+LEFT OUTER JOIN INSCRIRE S ON I.idEvenementInit = S.idEvenementInit
+-- On regroupe les résultats par identifiant d'initiation.
+GROUP BY I.idEvenementInit;
+----
+
+=== Question C.5.1
+
+La faille majeure est une injection SQL, car la valeur saisie par l’utilisateur est concaténée directement dans la requête. Si un attaquant modifie ce paramètre, il peut changer l'entièreté du sens de la requête, récupérer plus de données que prévu, voir encore tenter des actions mauvaises selon les droits de l’utilisateur sql. Les critères de confidentialité et d’intégrité sont directement briser, car un attaquant peut lire des données qui ne devraient pas lui être accordé ou encore manipuler les résultats retournés. La disponibilité peut aussi être en dangers si l’attaque provoque des requêtes lourdes ou destructrices. Bien qu'elle peut semblzer etre umportante, La preuve n’est pas pour autant le critère principal ici.
+
+=== Question C.5.2
+
+Voici ma réécriture complète du bloc PHP en utilisant des requêtes préparées avec pdo.
+
+[source,php]
+----
+<?php
+include("util/bdd.php");
+header("Content-Type: application/json");
+$pdo = connexionBdd();
+
+$critere = filter_input(INPUT_GET, 'recherche', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?? '';
+
+$sql = 'SELECT id, dateHeureDebut, ville, theme
+        FROM HACKATHON
+        WHERE ville LIKE :critere OR theme LIKE :critere';
+
+$stmt = $pdo->prepare($sql);
+$stmt->bindValue(':critere', '%' . $critere . '%', PDO::PARAM_STR);
+$stmt->execute();
+
+$rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+echo json_encode($rows);
+?>
+----
+
+== Dossier D - Gestion des votes et de l’infrastructure
+
+=== Question D.1
+
+Une utilisation néfaste de l’application de gestion des votes pourrait permettre à un attaquant de modifier ou de falsifier les résultats du jury. Cela pourrait nous conduire à la désignation d’un mauvais gagnant, à une remise en cause de la bonne foi du hackathon et à une perte de confiance global dans l’organisation, ce quii est quelque chose de vraiment tragique 😭😭😭.
+
+=== Question D.2
+
+Mettre le serveur de bases de données en dehors de la dmz nous permetterais une protec tion mieux protéger pour les données sensibles, car la base n’est alors pas directement exposée aux accès venant d’internet. Seul le serveur web placé dans la dmz dialogue avec l’extérieur, tandis que le serveur de bases de données, lui, reste dans la zone privée et n’est accessible qu’à travers des flux contrôlés (mmh.... la discrimination informatique...). sa permet donc de réduire la surface d’attaque, limite les risques de compromission directe et protège mieux les données personnelles, les votes et les inscriptions.
+
+=== Question D.3
+
+Le point de vigilance relatif à l’usage de https concerne principalement le serveur Web de la dmz, l’API PHP et les smartphones des utilisateurs, car ce sont eux qui échangent des données sur internet. Le point de vigilance relatif aux requêtes préparées et à la prévention des injections sql met en lien l’API PHP et plus largement tout code serveur qui dialogue avec mysql. Le point de vigilance relatif à l’usage d’un réseau wifi sécurisé concerne surtout les terminaux mobiles des participants ou des jurés, car un réseau non sécurisé favoriserait des attaques de type man in the middle. Le point de vigilance relatif à la préservation de l’intégrité des données concerne le serveur de bases de données, les comptes applicatifs et l’administration des droits d’accès. Enfin, le point de vigilance relatif à la mise à jour des bibliothèques logicielles et des composants concerne à la fois le serveur web, l’environnement PHP, le serveur de bases de données, l’application mobile et toute bibliothèque utilisée par l’infrastructure.
+
+=== FIN DU TP
+
+CE TP PIRE QUE LONG EST ENFIN FINIIII
